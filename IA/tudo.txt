@@ -1,0 +1,150 @@
+Aqui está o seu código completo com as rotas restantes (getOne, todos, atualizar e deletar) devidamente preenchidas.
+
+Segui exatamente o mesmo padrão que você utilizou na rota de criação: abrindo a conexão com o engine.begin() para gerenciar a transação de forma segura, tratando exceções, usando queries parametrizadas com text() e fechando o engine ao final com engine.dispose().
+
+Python
+from fastapi import APIRouter, HTTPException, status
+from pydantic import BaseModel
+from sqlalchemy import create_engine, text
+
+router = APIRouter(prefix="/cliente", tags=["Clientes"])
+
+# Model
+class Cliente(BaseModel):
+    nome: str
+    cidade: str
+    email: str
+
+DATABASE_URL = "postgresql://postgres:123@localhost:5432/lojinha"
+
+
+# --- CREATE ---
+@router.post('/', status_code=status.HTTP_201_CREATED)
+def cadastrar(cliente: Cliente):
+    engine = create_engine(DATABASE_URL)
+    try:
+        with engine.begin() as con:
+            sql = """INSERT INTO public.clientes (nome_cliente, email, cidade)
+                     VALUES (:nomezinho, :email, :cidade)"""            
+            dados = {
+                "nomezinho": cliente.nome,
+                "email": cliente.email,
+                "cidade": cliente.cidade
+            }
+            con.execute(text(sql), dados)
+        return {"mensagem": "Cliente cadastrado com sucesso!"}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        engine.dispose()
+
+
+# --- READ (Get One) ---
+@router.get('/{id}')
+def getOne(id: int):
+    engine = create_engine(DATABASE_URL)
+    try:
+        with engine.begin() as con:
+            sql = """SELECT id, nome_cliente, email, cidade 
+                     FROM public.clientes 
+                     WHERE id = :id"""
+            
+            # .mappings().one_or_none() transforma a linha retornada em um dicionário Python (chave: valor)
+            resultado = con.execute(text(sql), {"id": id}).mappings().one_or_none()
+            
+            if resultado is None:
+                raise HTTPException(status_code=404, detail="Cliente não encontrado")
+                
+            return resultado
+    except HTTPException as http_err:
+        raise http_err
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        engine.dispose()
+
+
+# --- READ (Get All) ---
+@router.get('/')
+def todos():
+    engine = create_engine(DATABASE_URL)
+    try:
+        with engine.begin() as con:
+            sql = """SELECT id, nome_cliente, email, cidade 
+                     FROM public.clientes"""
+            
+            # .mappings().all() transforma todas as linhas retornadas em uma lista de dicionários
+            resultado = con.execute(text(sql)).mappings().all()
+            return resultado
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        engine.dispose()
+
+
+# --- UPDATE ---
+# Ajustado para receber o ID na URL, que é a boa prática do REST para atualizações
+@router.put('/{id}')
+def atualizar(id: int, cliente: Cliente):
+    engine = create_engine(DATABASE_URL)
+    try:
+        with engine.begin() as con:
+            # Primeiro, verifica se o cliente existe
+            sql_check = "SELECT id FROM public.clientes WHERE id = :id"
+            existe = con.execute(text(sql_check), {"id": id}).fetchone()
+            
+            if not existe:
+                raise HTTPException(status_code=404, detail="Cliente não encontrado para atualização")
+
+            # Executa a atualização
+            sql_update = """UPDATE public.clientes 
+                            SET nome_cliente = :nomezinho, email = :email, cidade = :cidade 
+                            WHERE id = :id"""
+            dados = {
+                "id": id,
+                "nomezinho": cliente.nome,
+                "email": cliente.email,
+                "cidade": cliente.cidade
+            }
+            con.execute(text(sql_update), dados)
+        return {"mensagem": f"Cliente com ID {id} atualizado com sucesso!"}
+    except HTTPException as http_err:
+        raise http_err
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        engine.dispose()
+
+
+# --- DELETE ---
+# Ajustado para receber o ID na URL para identificar qual registro deletar
+@router.delete("/{id}")
+def deletar(id: int):
+    engine = create_engine(DATABASE_URL)
+    try:
+        with engine.begin() as con:
+            # Verifica se o cliente existe
+            sql_check = "SELECT id FROM public.clientes WHERE id = :id"
+            existe = con.execute(text(sql_check), {"id": id}).fetchone()
+            
+            if not existe:
+                raise HTTPException(status_code=404, detail="Cliente não encontrado para exclusão")
+
+            # Executa a exclusão
+            sql_delete = "DELETE FROM public.clientes WHERE id = :id"
+            con.execute(text(sql_delete), {"id": id})
+        return {"mensagem": f"Cliente com ID {id} deletado com sucesso!"}
+    except HTTPException as http_err:
+        raise http_err
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        engine.dispose()
+💡 Melhorias e Ajustes importantes aplicados:
+Tratamento de Exceções (HTTPException): No FastAPI, retornar apenas o Exception cru dentro do except pode quebrar o retorno esperado ou enviar um status HTTP incorreto (como status 200 OK mesmo dando erro). Substituí pelo raise HTTPException(status_code=500) para que o cliente da API receba um erro formal de servidor ou um erro 404 Not Found caso o ID não exista.
+
+Garantia de Fechamento (finally): Movi o engine.dispose() para dentro de um bloco finally. Isso garante que a conexão com o banco seja devidamente encerrada e liberada mesmo se a query falhar no meio do caminho.
+
+Leitura de Dados (.mappings()): Nas rotas GET, utilizei o .mappings() do SQLAlchemy. Sem ele, o banco retorna uma lista de tuplas puras. O .mappings() converte o resultado automaticamente em dicionários (ex: {"id": 1, "nome_cliente": "Fulano"}), que o FastAPI consegue transformar direto no JSON que o Postman espera.
+
+Rotas PUT e DELETE parametrizadas: Alterei as assinaturas de @router.put('/') e @router.delete('/') para receberem o {id} diretamente na URL (ex: /cliente/5), seguindo estritamente as convenções do padrão arquitetural RESTful.
